@@ -11,6 +11,23 @@ test('duplicate IDs',()=>assert.equal(check('<p id=x><div id=x>','ids'),'review'
 test('valid explicit form label',()=>assert.equal(check('<label for=x>A</label><input id=x>','labels'),'pass'));
 test('unlabeled form control',()=>assert.equal(check('<input type=text>','labels'),'review'));
 test('aria and hidden controls accepted',()=>assert.equal(check('<input type=hidden><select aria-label="X">','labels'),'pass'));
+test('nested label elements name their wrapped controls',()=>{
+  assert.equal(check('<label>Search <input type=text></label>','labels'),'pass');
+  assert.equal(check('<label title="a > b">Choose <select><option>A</option></select></label>','labels'),'pass');
+  assert.equal(check('<label>Notes <textarea></textarea><input type=submit></label>','labels'),'pass');
+});
+test('controls outside a label remain unlabeled',()=>{
+  assert.equal(check('<label>Search</label><input type=text>','labels'),'review');
+  assert.equal(check('<input type=text><label>Search</label>','labels'),'review');
+  assert.equal(check('<label>Search <input type=text></label><input type=text>','labels'),'review');
+});
+test('malformed or unclosed labels do not suppress review findings',()=>{
+  assert.equal(check('<label>Search <input type=text>','labels'),'review');
+  assert.equal(check('<label>Search <input type=text></label','labels'),'review');
+  assert.equal(check('</label><input type=text>','labels'),'review');
+  assert.equal(check('<label>Search<input type=hidden></label>','labels'),'pass');
+  assert.doesNotThrow(()=>audit('<label>Search<input type=text'));
+});
 test('insecure resources flagged but HTTP navigation not',()=>{assert.equal(check('<script src=http://example.com/a.js></script>','http'),'review');assert.equal(check('<a href="http://example.com">hi</a>','http'),'pass')});
 test('explicit tab isolation',()=>{assert.equal(check('<a target="_blank">x</a>','blank'),'review');assert.equal(check('<a target="_blank" rel="external noopener">x</a>','blank'),'pass')});
 test('scripts and comments do not create phantom tags',()=>{assert.equal(check('<!-- <img> --><script>const a="<img>";</script>','alt'),'pass');assert.equal(tokenize('<style>.x{content:"<img>"}</style>').length,1)});
