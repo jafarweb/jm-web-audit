@@ -2,7 +2,6 @@
 export const MAX_SOURCE = 1_000_000;
 export function tokenize(source) {
   const tags = [];
-  const labelRanges = [];
   const labelStack = [];
   let i = 0;
   while (i < source.length) {
@@ -16,7 +15,8 @@ export function tokenize(source) {
     if (close) {
       i = start + close[0].length;
       if (close[1].toLowerCase() === 'label' && labelStack.length) {
-        labelRanges.push([labelStack.pop(), i]);
+        const label = labelStack.pop();
+        if (!label.ambiguous && label.candidate) label.candidate.inLabel = true;
       }
       continue;
     }
@@ -38,9 +38,18 @@ export function tokenize(source) {
       const key = a[1].toLowerCase();
       if (!(key in attrs)) attrs[key] = a[2] ?? a[3] ?? a[4] ?? '';
     }
-    const tag = { name, attrs, position: start, text: '' };
+    const tag = { name, attrs, position: start, text: '', inLabel: false };
     tags.push(tag); i = cursor + 1;
-    if (name === 'label' && !/\/\s*$/.test(raw)) labelStack.push(start);
+    if (labelStack.length) {
+      const label = labelStack[labelStack.length - 1];
+      const labelable = (name === 'input' && attrs.type?.toLowerCase() !== 'hidden') || ['button','meter','output','progress','select','textarea'].includes(name);
+      if (!label.candidate && labelable) label.candidate = tag;
+    }
+    if (name === 'label' && !/\/\s*$/.test(raw) && !has(attrs, 'for')) {
+      const ambiguous = labelStack.length > 0;
+      if (ambiguous) for (const label of labelStack) label.ambiguous = true;
+      labelStack.push({ candidate: null, ambiguous });
+    }
     if (['script','style','textarea','title','xmp','iframe','noembed','noframes','noscript','plaintext'].includes(name)) {
       if(name === 'plaintext') break;
       const end = new RegExp('</' + name + '\\s*>','ig');
@@ -49,9 +58,6 @@ export function tokenize(source) {
       tag.text = source.slice(i, closing?.index ?? source.length);
       i = closing ? end.lastIndex : source.length;
     }
-  }
-  for (const tag of tags) {
-    tag.inLabel = labelRanges.some(([start, end]) => tag.position > start && tag.position < end);
   }
   return tags;
 }

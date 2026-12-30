@@ -21,6 +21,19 @@ test('controls outside a label remain unlabeled',()=>{
   assert.equal(check('<input type=text><label>Search</label>','labels'),'review');
   assert.equal(check('<label>Search <input type=text></label><input type=text>','labels'),'review');
 });
+test('a label with a for attribute does not implicitly name nested controls',()=>{
+  assert.equal(check('<label for="target">Name <input id="other"></label><input id="target">','labels'),'review');
+  const tags=tokenize('<label for="target">Name <input id="other"></label><input id="target">');
+  assert.equal(tags.find(t=>t.attrs.id==='other').inLabel,false);
+  assert.equal(check('<label for="target">Name <input id="target"></label>','labels'),'pass');
+});
+test('an implicit label names only its first labelable descendant',()=>{
+  assert.equal(check('<label>Name <input id="first"><input id="second"></label>','labels'),'review');
+  const tags=tokenize('<label>Name <input id="first"><input id="second"></label>');
+  assert.equal(tags.find(t=>t.attrs.id==='first').inLabel,true);
+  assert.equal(tags.find(t=>t.attrs.id==='second').inLabel,false);
+  assert.equal(check('<label>Name <input type="hidden"><input id="first"></label>','labels'),'pass');
+});
 test('malformed or unclosed labels do not suppress review findings',()=>{
   assert.equal(check('<label>Search <input type=text>','labels'),'review');
   assert.equal(check('<label>Search <input type=text></label','labels'),'review');
@@ -34,5 +47,11 @@ test('scripts and comments do not create phantom tags',()=>{assert.equal(check('
 test('quoted > does not truncate attributes',()=>assert.equal(check('<img title="a > b" alt="description">','alt'),'pass'));
 test('malformed input parsed without throwing',()=>assert.doesNotThrow(()=>audit('<p a="unfinished')));
 test('source size limit and blank input',()=>{assert.throws(()=>audit('  '));assert.throws(()=>audit('x'.repeat(MAX_SOURCE+1)))});
+test('many complete labels are processed without range scans',()=>{
+  const source='<label><input></label>'.repeat(32000);
+  const result=audit(source);
+  assert.equal(result.checks.find(c=>c.id==='labels').status,'pass');
+  assert.equal(result.summary.elements,64000);
+});
 test('attribute names cannot mutate prototypes',()=>{let t=tokenize('<p __proto__=evil constructor=x>')[0];assert.equal(Object.getPrototypeOf(t.attrs),null);assert.equal(t.attrs.__proto__,'evil')});
 test('no raw source retained in report',()=>{assert.ok(!JSON.stringify(audit('<script>alert("secret")</script>')).includes('secret'))});
