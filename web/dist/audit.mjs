@@ -2,7 +2,8 @@
 export const MAX_SOURCE = 1_000_000;
 export function tokenize(source) {
   const tags = [];
-  const labelStack = [];
+  let labelDepth = 0;
+  let implicitLabel = null;
   let i = 0;
   while (i < source.length) {
     const start = source.indexOf('<', i);
@@ -14,9 +15,12 @@ export function tokenize(source) {
     const close = /^<\/([a-z][\w:-]*)\s*>/i.exec(source.slice(start, start + 128));
     if (close) {
       i = start + close[0].length;
-      if (close[1].toLowerCase() === 'label' && labelStack.length) {
-        const label = labelStack.pop();
-        if (!label.ambiguous && label.candidate) label.candidate.inLabel = true;
+      if (close[1].toLowerCase() === 'label' && labelDepth > 0) {
+        labelDepth--;
+        if (labelDepth === 0) {
+          if (implicitLabel && implicitLabel.candidate) implicitLabel.candidate.inLabel = true;
+          implicitLabel = null;
+        }
       }
       continue;
     }
@@ -40,15 +44,21 @@ export function tokenize(source) {
     }
     const tag = { name, attrs, position: start, text: '', inLabel: false };
     tags.push(tag); i = cursor + 1;
-    if (labelStack.length) {
-      const label = labelStack[labelStack.length - 1];
+    if (labelDepth === 1 && implicitLabel) {
       const labelable = (name === 'input' && attrs.type?.toLowerCase() !== 'hidden') || ['button','meter','output','progress','select','textarea'].includes(name);
-      if (!label.candidate && labelable) label.candidate = tag;
+      if (!implicitLabel.candidate && labelable) implicitLabel.candidate = tag;
     }
-    if (name === 'label' && !/\/\s*$/.test(raw) && !has(attrs, 'for')) {
-      const ambiguous = labelStack.length > 0;
-      if (ambiguous) for (const label of labelStack) label.ambiguous = true;
-      labelStack.push({ candidate: null, ambiguous });
+    if (name === 'label') {
+      if (!/\/\s*$/.test(raw)) {
+        if (labelDepth > 0) {
+          implicitLabel = null;
+        } else if (!has(attrs, 'for')) {
+          implicitLabel = { candidate: null };
+        }
+        labelDepth++;
+      } else if (labelDepth > 0) {
+        implicitLabel = null;
+      }
     }
     if (['script','style','textarea','title','xmp','iframe','noembed','noframes','noscript','plaintext'].includes(name)) {
       if(name === 'plaintext') break;

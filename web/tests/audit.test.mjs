@@ -34,6 +34,30 @@ test('an implicit label names only its first labelable descendant',()=>{
   assert.equal(tags.find(t=>t.attrs.id==='second').inLabel,false);
   assert.equal(check('<label>Name <input type="hidden"><input id="first"></label>','labels'),'pass');
 });
+test('nested explicit and implicit labels stay conservative and recover',()=>{
+  const explicitInside='<label><label for=x><input id=other></label></label><input id=x>';
+  assert.equal(check(explicitInside,'labels'),'review');
+  assert.equal(tokenize(explicitInside).find(t=>t.attrs.id==='other').inLabel,false);
+
+  const implicitInside='<label for=x><label><input id=other></label></label><input id=x>';
+  assert.equal(check(implicitInside,'labels'),'review');
+  assert.equal(tokenize(implicitInside).find(t=>t.attrs.id==='other').inLabel,false);
+
+  const selfClosing='<label>Name <label/> <input id=other></label>';
+  assert.equal(check(selfClosing,'labels'),'review');
+  assert.equal(tokenize(selfClosing).find(t=>t.attrs.id==='other').inLabel,false);
+
+  const recovered='<label><label><input id=other></label></label><label>Good <input id=ok></label>';
+  const tags=tokenize(recovered);
+  assert.equal(tags.find(t=>t.attrs.id==='other').inLabel,false);
+  assert.equal(tags.find(t=>t.attrs.id==='ok').inLabel,true);
+  assert.equal(check('<label>Good <input id=ok></label>','labels'),'pass');
+});
+test('deeply nested labels are conservative without quadratic work',()=>{
+  const source='<label>'.repeat(32000)+'<input id=first>'+'</label>'.repeat(32000);
+  const result=audit(source);
+  assert.equal(result.checks.find(c=>c.id==='labels').status,'review');
+});
 test('malformed or unclosed labels do not suppress review findings',()=>{
   assert.equal(check('<label>Search <input type=text>','labels'),'review');
   assert.equal(check('<label>Search <input type=text></label','labels'),'review');
