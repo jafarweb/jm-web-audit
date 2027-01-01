@@ -17,6 +17,6 @@ This uses exactly the same checks and scoring as the browser edition. Input is o
 
 Run `python -m http.server 8000 --bind 127.0.0.1 --directory dist`, then open http://127.0.0.1:8000. No npm install is needed. Run tests using Node.js 20 or newer: `node --test tests/*.test.mjs`.
 
-This is a lightweight heuristic parser, not a full HTML5 parser. It does not execute markup, load external assets, request URLs, assess network performance, verify server headers, or certify compliance. The Arabic interface translates navigation and summary; individual technical findings remain in English.
+This is a lightweight heuristic parser, not a full HTML5 parser. It does not execute markup, load external assets, request URLs, assess network performance, verify server headers, or certify compliance. The Arabic interface also translates the 12 technical findings, including counts, without changing the audit score or JSON export. Page titles and technical syntax remain as supplied; unexpected dynamic messages fall back to English. Translations are presentation-only and are not a compliance certification.
 
 MIT license. Source and issue tracker: https://github.com/jafarweb/jm-web-audit.
