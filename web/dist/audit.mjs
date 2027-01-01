@@ -44,6 +44,40 @@ export function tokenize(source) {
 const has = (a,k) => Object.hasOwn(a,k);
 const nonempty = a => typeof a === 'string' && a.trim().length > 0;
 const metaValue = (tags,key) => tags.find(t => t.name === 'meta' && t.attrs.name?.toLowerCase() === key)?.attrs.content;
+// Heuristic: pair <label> open tags with </label> closes by an ordered scan and
+// report the source positions of controls wrapped inside a paired label interval.
+// No markup is executed or inserted into a live DOM; unpaired/malformed labels
+// are left unmatched so their controls stay flagged conservatively.
+function wrappedLabelPositions(source) {
+  const opens = [];
+  let om;
+  const openRe = /<label\b/gi;
+  while ((om = openRe.exec(source))) {
+    let cursor = om.index + om[0].length, quote = '';
+    for (; cursor < source.length; cursor++) {
+      const ch = source[cursor];
+      if (quote) { if (ch === quote) quote = ''; }
+      else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '>') break;
+    }
+    opens.push({ start: om.index, openEnd: cursor });
+  }
+  const closes = [];
+  let cm;
+  const closeRe = /<\/label\b/gi;
+  while ((cm = closeRe.exec(source))) closes.push(cm.index);
+  const events = [
+    ...opens.map(o => ({ pos: o.start, type: 'open', o })),
+    ...closes.map(p => ({ pos: p, type: 'close' })),
+  ].sort((a, b) => a.pos - b.pos);
+  const intervals = [];
+  const stack = [];
+  for (const e of events) {
+    if (e.type === 'open') stack.push(e.o);
+    else { const o = stack.pop(); if (o) intervals.push([o.start, e.pos]); }
+  }
+  return intervals;
+}
 export function audit(source) {
   if (typeof source !== 'string' || !source.trim()) throw new Error('Paste or upload HTML first.');
   if (source.length > MAX_SOURCE) throw new Error('Source exceeds the 1 million character limit.');
@@ -60,7 +94,9 @@ export function audit(source) {
   const duplicateIds = new Set(), seen = new Set();
   for(const t of tags){const id=t.attrs.id;if(nonempty(id)){if(seen.has(id))duplicateIds.add(id);seen.add(id)}}
   const labelIds = new Set(get('label').map(t=>t.attrs.for).filter(nonempty));
-  const unlabeled = tags.filter(t=>['input','textarea','select'].includes(t.name) && !['hidden','submit','reset','button','image'].includes(t.attrs.type?.toLowerCase()) && !nonempty(t.attrs['aria-label']) && !nonempty(t.attrs['aria-labelledby']) && !labelIds.has(t.attrs.id));
+  const labelRanges = wrappedLabelPositions(source);
+  const wrapped = new Set(tags.filter(t=>['input','textarea','select'].includes(t.name) && labelRanges.some(([s,e])=>t.position>s && t.position<e)).map(t=>t.position));
+  const unlabeled = tags.filter(t=>['input','textarea','select'].includes(t.name) && !['hidden','submit','reset','button','image'].includes(t.attrs.type?.toLowerCase()) && !nonempty(t.attrs['aria-label']) && !nonempty(t.attrs['aria-labelledby']) && !labelIds.has(t.attrs.id) && !wrapped.has(t.position));
   const remoteBlank = get('a').filter(t=>t.attrs.target?.toLowerCase()==='_blank' && !/(?:^|\s)(?:noopener|noreferrer)(?:\s|$)/i.test(t.attrs.rel??''));
   const canonical = get('link').some(t=>/(?:^|\s)canonical(?:\s|$)/i.test(t.attrs.rel??'')&&nonempty(t.attrs.href));
   add('doctype','Structure',5,/^\s*(?:<!--(?:[\s\S]*?)-->\s*)*<!doctype\s+html\s*>/i.test(source),'HTML doctype','A modern doctype enables standards mode.','Start the document with <!doctype html>.');
@@ -74,7 +110,7 @@ export function audit(source) {
   add('http','Security',10,mixed.length===0,'Insecure resource URLs',mixed.length+' explicit HTTP resource/action references found.','Review these references; use HTTPS where supported.');
   add('blank','Security',4,remoteBlank.length===0,'External tab isolation',remoteBlank.length+' target="_blank" links lack an explicit noopener/noreferrer token.','Add rel="noopener" where appropriate. Modern browsers often default to noopener.');
   add('canonical','SEO',3,canonical,'Canonical URL','Checks whether a canonical link is present.','If this is a public indexable page, set its canonical URL; this can be optional.');
-  add('labels','Accessibility',5,unlabeled.length===0,'Form label review',unlabeled.length+' controls lack a detected explicit label. Implicit wrapping labels are not recognized.','Verify each control has an accessible name. Use a label, aria-label, or aria-labelledby as appropriate.');
+  add('labels','Accessibility',5,unlabeled.length===0,'Form label review',unlabeled.length+' controls lack a detected label (explicit for/id, aria-label, aria-labelledby, or a wrapping <label>).','Verify each control has an accessible name. Use a label, aria-label, or aria-labelledby as appropriate.');
   const score=issues.reduce((sum,c)=>sum+(c.status==='pass'?c.weight:0),0);
-  return {schemaVersion:1,score,checks:issues,summary:{characters:source.length,elements:tags.length,images:images.length,links:get('a').length,review:issues.filter(x=>x.status==='review').length},limitations:'Static heuristics only. Does not execute JavaScript, resolve entities, verify live URLs, headers, TLS, speed, WCAG compliance, or legal/security compliance.'};
+  return {schemaVersion:1,score,checks:issues,summary:{characters:source.length,elements:tags.length,images:images.length,links:get('a').length,review:issues.filter(x=>x.status==='review').length},limitations:'Static heuristics only. Does not execute JavaScript, resolve entities, verify live URLs, headers, TLS, speed, WCAG compliance, or legal/security compliance. Implicit labeling is recognized with a simple open/close tag pairing; nested or malformed labels are not fully resolved.'};
 }

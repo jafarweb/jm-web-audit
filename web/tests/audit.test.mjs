@@ -19,3 +19,7 @@ test('malformed input parsed without throwing',()=>assert.doesNotThrow(()=>audit
 test('source size limit and blank input',()=>{assert.throws(()=>audit('  '));assert.throws(()=>audit('x'.repeat(MAX_SOURCE+1)))});
 test('attribute names cannot mutate prototypes',()=>{let t=tokenize('<p __proto__=evil constructor=x>')[0];assert.equal(Object.getPrototypeOf(t.attrs),null);assert.equal(t.attrs.__proto__,'evil')});
 test('no raw source retained in report',()=>{assert.ok(!JSON.stringify(audit('<script>alert("secret")</script>')).includes('secret'))});
+test('wrapped nested label is accepted',()=>assert.equal(check('<label>Search <input type=text></label>','labels'),'pass'));
+test('wrapped textarea and select in a label are accepted',()=>{assert.equal(check('<label>Bio <textarea></textarea></label>','labels'),'pass');assert.equal(check('<label>Pick <select><option>1</option></select></label>','labels'),'pass')});
+test('control outside a label remains flagged',()=>assert.equal(check('<label>A</label><input type=text>','labels'),'review'));
+test('malformed unclosed label is parsed without throwing and stays flagged',()=>{assert.doesNotThrow(()=>audit('<label><input type=text>'));assert.equal(check('<label><input type=text>','labels'),'review')});
