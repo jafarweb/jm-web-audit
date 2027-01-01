@@ -45,7 +45,7 @@ $('language').addEventListener('click',()=>{
  language=language==='en'?'ar':'en';document.documentElement.lang=language;document.documentElement.dir=language==='ar'?'rtl':'ltr';
  $('language').textContent=language==='en'?'العربية':'English';
  for(const [elem,txt] of original) elem.textContent=language==='ar'?(ar[elem.dataset.i18n]??txt):txt;
- notice(noticeKey);if(result){renderResult();if(!noticeKey)announceSummary();}else resetResults();
+ notice(noticeKey);if(result)renderResult();else resetResults();
 });
 source.addEventListener('input',changed);
 $('sample').addEventListener('click',()=>{source.value=sample;changed();notice('loaded');});
