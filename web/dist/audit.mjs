@@ -2,6 +2,8 @@
 export const MAX_SOURCE = 1_000_000;
 export function tokenize(source) {
   const tags = [];
+  let labelDepth = 0;
+  let implicitLabel = null;
   let i = 0;
   while (i < source.length) {
     const start = source.indexOf('<', i);
@@ -9,6 +11,18 @@ export function tokenize(source) {
     if (source.startsWith('<!--', start)) {
       const end = source.indexOf('-->', start + 4);
       i = end < 0 ? source.length : end + 3; continue;
+    }
+    const close = /^<\/([a-z][\w:-]*)\s*>/i.exec(source.slice(start, start + 128));
+    if (close) {
+      i = start + close[0].length;
+      if (close[1].toLowerCase() === 'label' && labelDepth > 0) {
+        labelDepth--;
+        if (labelDepth === 0) {
+          if (implicitLabel && implicitLabel.candidate) implicitLabel.candidate.inLabel = true;
+          implicitLabel = null;
+        }
+      }
+      continue;
     }
     const match = /^<([a-z][\w:-]*)\b/i.exec(source.slice(start, start + 128));
     if (!match) { i = start + 1; continue; }
@@ -28,8 +42,24 @@ export function tokenize(source) {
       const key = a[1].toLowerCase();
       if (!(key in attrs)) attrs[key] = a[2] ?? a[3] ?? a[4] ?? '';
     }
-    const tag = { name, attrs, position: start, text: '' };
+    const tag = { name, attrs, position: start, text: '', inLabel: false };
     tags.push(tag); i = cursor + 1;
+    if (labelDepth === 1 && implicitLabel) {
+      const labelable = (name === 'input' && attrs.type?.toLowerCase() !== 'hidden') || ['button','meter','output','progress','select','textarea'].includes(name);
+      if (!implicitLabel.candidate && labelable) implicitLabel.candidate = tag;
+    }
+    if (name === 'label') {
+      if (!/\/\s*$/.test(raw)) {
+        if (labelDepth > 0) {
+          implicitLabel = null;
+        } else if (!has(attrs, 'for')) {
+          implicitLabel = { candidate: null };
+        }
+        labelDepth++;
+      } else if (labelDepth > 0) {
+        implicitLabel = null;
+      }
+    }
     if (['script','style','textarea','title','xmp','iframe','noembed','noframes','noscript','plaintext'].includes(name)) {
       if(name === 'plaintext') break;
       const end = new RegExp('</' + name + '\\s*>','ig');
@@ -60,7 +90,7 @@ export function audit(source) {
   const duplicateIds = new Set(), seen = new Set();
   for(const t of tags){const id=t.attrs.id;if(nonempty(id)){if(seen.has(id))duplicateIds.add(id);seen.add(id)}}
   const labelIds = new Set(get('label').map(t=>t.attrs.for).filter(nonempty));
-  const unlabeled = tags.filter(t=>['input','textarea','select'].includes(t.name) && !['hidden','submit','reset','button','image'].includes(t.attrs.type?.toLowerCase()) && !nonempty(t.attrs['aria-label']) && !nonempty(t.attrs['aria-labelledby']) && !labelIds.has(t.attrs.id));
+  const unlabeled = tags.filter(t=>['input','textarea','select'].includes(t.name) && !['hidden','submit','reset','button','image'].includes(t.attrs.type?.toLowerCase()) && !nonempty(t.attrs['aria-label']) && !nonempty(t.attrs['aria-labelledby']) && !labelIds.has(t.attrs.id) && !t.inLabel);
   const remoteBlank = get('a').filter(t=>t.attrs.target?.toLowerCase()==='_blank' && !/(?:^|\s)(?:noopener|noreferrer)(?:\s|$)/i.test(t.attrs.rel??''));
   const canonical = get('link').some(t=>/(?:^|\s)canonical(?:\s|$)/i.test(t.attrs.rel??'')&&nonempty(t.attrs.href));
   add('doctype','Structure',5,/^\s*(?:<!--(?:[\s\S]*?)-->\s*)*<!doctype\s+html\s*>/i.test(source),'HTML doctype','A modern doctype enables standards mode.','Start the document with <!doctype html>.');
@@ -74,7 +104,7 @@ export function audit(source) {
   add('http','Security',10,mixed.length===0,'Insecure resource URLs',mixed.length+' explicit HTTP resource/action references found.','Review these references; use HTTPS where supported.');
   add('blank','Security',4,remoteBlank.length===0,'External tab isolation',remoteBlank.length+' target="_blank" links lack an explicit noopener/noreferrer token.','Add rel="noopener" where appropriate. Modern browsers often default to noopener.');
   add('canonical','SEO',3,canonical,'Canonical URL','Checks whether a canonical link is present.','If this is a public indexable page, set its canonical URL; this can be optional.');
-  add('labels','Accessibility',5,unlabeled.length===0,'Form label review',unlabeled.length+' controls lack a detected explicit label. Implicit wrapping labels are not recognized.','Verify each control has an accessible name. Use a label, aria-label, or aria-labelledby as appropriate.');
+  add('labels','Accessibility',5,unlabeled.length===0,'Form label review',unlabeled.length+' controls lack a detected label (explicit for/aria names or nesting in a complete label element).','Verify each control has an accessible name. Use a label, aria-label, or aria-labelledby as appropriate; malformed or indirect labels may still need manual review.');
   const score=issues.reduce((sum,c)=>sum+(c.status==='pass'?c.weight:0),0);
   return {schemaVersion:1,score,checks:issues,summary:{characters:source.length,elements:tags.length,images:images.length,links:get('a').length,review:issues.filter(x=>x.status==='review').length},limitations:'Static heuristics only. Does not execute JavaScript, resolve entities, verify live URLs, headers, TLS, speed, WCAG compliance, or legal/security compliance.'};
 }
